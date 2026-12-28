@@ -5480,7 +5480,18 @@ function saveInvoice(){
 function stampRenderPreview(){ var pv=$("stamp-preview"); if(!pv) return; var s=""; try{ s=localStorage.getItem("sc_stamp")||""; }catch(e){} pv.innerHTML=s?'<img src="'+s+'" style="max-width:100%;max-height:130px;object-fit:contain;">':'<span style="color:var(--ink-3);font-size:12.5px;">No stamp uploaded yet.</span>'; }
 window.openStampModal=function(){ stampRenderPreview(); var m=$("stamp-modal"); if(m) m.style.display="flex"; };
 window.closeStampModal=function(){ var m=$("stamp-modal"); if(m) m.style.display="none"; };
-function _stampResize(durl,cb){ var img=new Image(); img.onload=function(){ var maxW=600, scl=Math.min(1,maxW/img.width); var w=Math.max(1,Math.round(img.width*scl)), h=Math.max(1,Math.round(img.height*scl)); var cv=document.createElement("canvas"); cv.width=w; cv.height=h; try{ cv.getContext("2d").drawImage(img,0,0,w,h); cb(cv.toDataURL("image/png")); }catch(e){ cb(durl); } }; img.onerror=function(){ cb(durl); }; img.src=durl; }
+function _stampResize(durl,cb){ var img=new Image(); img.onload=function(){
+  var w=img.width, h=img.height, sx=0, sy=0, sw=w, sh=h;
+  try{ var cc=document.createElement("canvas"); cc.width=w; cc.height=h; var cx=cc.getContext("2d"); cx.drawImage(img,0,0);
+    var d=cx.getImageData(0,0,w,h).data, minX=w, minY=h, maxX=0, maxY=0, found=false;
+    for(var y=0;y<h;y++){ for(var x=0;x<w;x++){ var i=(y*w+x)*4, r=d[i], g=d[i+1], b=d[i+2], a=d[i+3];
+      if(a>24 && !(r>244&&g>244&&b>244)){ found=true; if(x<minX)minX=x; if(x>maxX)maxX=x; if(y<minY)minY=y; if(y>maxY)maxY=y; } } }
+    if(found && maxX>minX && maxY>minY){ var pad=Math.round(Math.max(w,h)*0.012); sx=Math.max(0,minX-pad); sy=Math.max(0,minY-pad); sw=Math.min(w,maxX+pad)-sx; sh=Math.min(h,maxY+pad)-sy; }
+  }catch(e){}
+  var maxW=700, scl=Math.min(1,maxW/sw), ow=Math.max(1,Math.round(sw*scl)), oh=Math.max(1,Math.round(sh*scl));
+  var out=document.createElement("canvas"); out.width=ow; out.height=oh;
+  try{ out.getContext("2d").drawImage(img,sx,sy,sw,sh,0,0,ow,oh); cb(out.toDataURL("image/png")); }catch(e){ cb(durl); }
+}; img.onerror=function(){ cb(durl); }; img.src=durl; }
 window.onStampFile=function(file){ if(!file) return; if(!/^image\//.test(file.type)){ alert("Please choose an image file (PNG or JPG)."); return; } var r=new FileReader(); r.onload=function(e){ _stampResize(e.target.result,function(durl){ try{ localStorage.setItem("sc_stamp",durl); }catch(err){ alert("Could not save &mdash; the image may be too large. Try a smaller one."); return; } stampRenderPreview(); alert("Stamp saved. It will now print on invoices, above the signature."); }); }; r.readAsDataURL(file); };
 window.removeStamp=function(){ if(!confirm("Remove the firm stamp? Invoices will print without it.")) return; try{ localStorage.setItem("sc_stamp",""); }catch(e){} stampRenderPreview(); };
 
@@ -5724,7 +5735,7 @@ function buildInvoiceHTML(inv){
   '.sig-line{border-bottom:1.5px solid #1a2744;width:200px;margin:0 0 6px auto;}'+
   '.sig-name{font-size:13px;font-weight:800;color:#1a2744;}'+
   '.sig-role{font-size:10px;color:#6b7280;}'+
-  '.inv-stamp{display:block;max-width:190px;max-height:85px;margin:0 0 6px auto;object-fit:contain;}'+
+  '.inv-stamp{display:block;max-width:235px;max-height:120px;margin:0 0 6px auto;object-fit:contain;}'+
   /* footer */
   '.footer{background:#1a2744;color:rgba(255,255,255,.75);font-size:9px;text-align:center;padding:10px 36px;line-height:1.8;}'+
   '.no-print{text-align:center;padding:20px;background:#f3f4f6;}'+
