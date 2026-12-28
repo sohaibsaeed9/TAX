@@ -5324,6 +5324,7 @@ function wireInvoices(){
   invRefreshClients();
   // Pre-fill invoice number based on first client or generic
   var invNo=$("inv-number"); if(invNo) invNo.value=nextInvoiceNo();
+  var stBtn=$("inv-stamp-btn"); if(stBtn) stBtn.style.display=(role==="admin")?"inline-flex":"none";
   var adjBtn=$("inv-adj-add"); if(adjBtn) adjBtn.onclick=function(){ addAdjustmentRow("",""); };
   // Update inv number when the client name changes (picked or typed)
   if(clientSel) clientSel.addEventListener("change",function(){
@@ -5474,6 +5475,14 @@ function saveInvoice(){
   renderInvoiceList();
   alert("Invoice "+inv.invoiceNo+" saved!");
 }
+
+/* ── Firm stamp: uploaded once, stored privately (sc_stamp), printed on invoices ── */
+function stampRenderPreview(){ var pv=$("stamp-preview"); if(!pv) return; var s=""; try{ s=localStorage.getItem("sc_stamp")||""; }catch(e){} pv.innerHTML=s?'<img src="'+s+'" style="max-width:100%;max-height:130px;object-fit:contain;">':'<span style="color:var(--ink-3);font-size:12.5px;">No stamp uploaded yet.</span>'; }
+window.openStampModal=function(){ stampRenderPreview(); var m=$("stamp-modal"); if(m) m.style.display="flex"; };
+window.closeStampModal=function(){ var m=$("stamp-modal"); if(m) m.style.display="none"; };
+function _stampResize(durl,cb){ var img=new Image(); img.onload=function(){ var maxW=600, scl=Math.min(1,maxW/img.width); var w=Math.max(1,Math.round(img.width*scl)), h=Math.max(1,Math.round(img.height*scl)); var cv=document.createElement("canvas"); cv.width=w; cv.height=h; try{ cv.getContext("2d").drawImage(img,0,0,w,h); cb(cv.toDataURL("image/png")); }catch(e){ cb(durl); } }; img.onerror=function(){ cb(durl); }; img.src=durl; }
+window.onStampFile=function(file){ if(!file) return; if(!/^image\//.test(file.type)){ alert("Please choose an image file (PNG or JPG)."); return; } var r=new FileReader(); r.onload=function(e){ _stampResize(e.target.result,function(durl){ try{ localStorage.setItem("sc_stamp",durl); }catch(err){ alert("Could not save &mdash; the image may be too large. Try a smaller one."); return; } stampRenderPreview(); alert("Stamp saved. It will now print on invoices, above the signature."); }); }; r.readAsDataURL(file); };
+window.removeStamp=function(){ if(!confirm("Remove the firm stamp? Invoices will print without it.")) return; try{ localStorage.setItem("sc_stamp",""); }catch(e){} stampRenderPreview(); };
 
 /* Billed = services + positive adjustments. A negative adjustment is money settled
    (offset/discount taken), so it counts as collected, not outstanding. */
@@ -5641,6 +5650,7 @@ window.openNewInvoice=function(clientIdx){
 };
 function buildInvoiceHTML(inv){
   var c=(inv.clientIdx>=0?getClient(inv.clientIdx):null)||{name:inv.clientName,address:"",ntn:"",sr:""};
+  var _stamp=""; try{ _stamp=localStorage.getItem("sc_stamp")||""; }catch(e){}
   var hasName=inv.items.some(function(it){ return (it.name||"").trim(); });
   var hasTaxYear=inv.items.some(function(it){ return (it.taxYear||"").trim(); });
   var hasDiscount=inv.items.some(function(it){ return (it.discount||0)>0; });
@@ -5714,6 +5724,7 @@ function buildInvoiceHTML(inv){
   '.sig-line{border-bottom:1.5px solid #1a2744;width:200px;margin:0 0 6px auto;}'+
   '.sig-name{font-size:13px;font-weight:800;color:#1a2744;}'+
   '.sig-role{font-size:10px;color:#6b7280;}'+
+  '.inv-stamp{display:block;max-width:190px;max-height:85px;margin:0 0 6px auto;object-fit:contain;}'+
   /* footer */
   '.footer{background:#1a2744;color:rgba(255,255,255,.75);font-size:9px;text-align:center;padding:10px 36px;line-height:1.8;}'+
   '.no-print{text-align:center;padding:20px;background:#f3f4f6;}'+
@@ -5807,7 +5818,8 @@ function buildInvoiceHTML(inv){
   '<div class="notes-box">'+notesHTML+'</div>'+
   '</div>'+
   '<div class="sig-right">'+
-  '<div class="sig-for">For S. Saeed &amp; Co. Tax Consultants</div>'+
+  '<div class="sig-for"'+(_stamp?' style="margin-bottom:6px"':'')+'>For S. Saeed &amp; Co. Tax Consultants</div>'+
+  (_stamp?'<img class="inv-stamp" src="'+_stamp+'" alt="Firm stamp">':'')+
   '<div class="sig-line"></div>'+
   '<div class="sig-name">'+escHtml(inv.signatory||"Muhammad Saeed")+'</div>'+
   '<div class="sig-role">Authorized Representative</div>'+
@@ -9089,6 +9101,22 @@ window.advInsertTable = function(){
   <div class="page-header">
     <div class="page-title">Invoice Generator</div>
     <div class="page-sub">Create professional invoices for clients — saved to each client's profile</div>
+    <button id="inv-stamp-btn" onclick="openStampModal()" style="display:none;margin-top:10px;background:#fff;border:1.5px solid var(--line);color:var(--navy-900);font-size:12px;font-weight:600;padding:7px 14px;border-radius:7px;cursor:pointer;"><svg class=ic aria-hidden=true><use href=#i-shield /></svg>Firm stamp</button>
+  </div>
+  <div id="stamp-modal" style="display:none;position:fixed;inset:0;background:rgba(10,20,36,.45);z-index:9999;align-items:center;justify-content:center;padding:16px;">
+    <div style="background:#fff;border-radius:12px;max-width:430px;width:100%;padding:20px 22px;">
+      <div style="font-family:var(--serif);font-size:19px;font-weight:600;margin-bottom:4px;">Firm stamp</div>
+      <div style="font-size:12.5px;color:var(--ink-3);margin-bottom:12px;">Upload your stamp once. It prints on every invoice, in the gap above the signature. Stored privately on your account &mdash; not in the public site.</div>
+      <div id="stamp-preview" style="min-height:90px;border:1px dashed var(--line);border-radius:8px;display:flex;align-items:center;justify-content:center;margin-bottom:14px;padding:10px;background:#fbfaf7;"></div>
+      <input type="file" id="stamp-file" accept="image/*" style="display:none" onchange="onStampFile(this.files[0])">
+      <div style="display:flex;gap:8px;justify-content:space-between;align-items:center;">
+        <button onclick="removeStamp()" class="btn-sec" style="color:#9c3a32;">Remove stamp</button>
+        <div style="display:flex;gap:8px;">
+          <button onclick="closeStampModal()" class="btn-sec">Close</button>
+          <button onclick="document.getElementById('stamp-file').click()" class="task-add-btn" style="background:var(--navy-900);color:#fff;border:none;">Upload image</button>
+        </div>
+      </div>
+    </div>
   </div>
   <div class="task-add-card" id="inv-form-section" style="margin-bottom:24px;">
     <div class="card-title" id="inv-form-title">New Invoice</div>
