@@ -46,7 +46,19 @@
     + ".ir-muted{color:var(--ink-3);font-size:12.5px}.ir-scroll{max-height:62vh;overflow:auto;border:1px solid var(--line);border-radius:10px}"
     + ".ir-modal{position:fixed;inset:0;background:rgba(10,20,36,.45);display:flex;align-items:flex-start;justify-content:center;z-index:9999;padding:40px 16px}"
     + ".ir-modal>div{background:var(--card);border-radius:12px;max-width:900px;width:100%;max-height:85vh;overflow:auto;padding:20px 22px}"
-    + ".ir-modal pre{white-space:pre-wrap;font-family:var(--mono);font-size:12px}";
+    + ".ir-modal pre{white-space:pre-wrap;font-family:var(--mono);font-size:12px}"
+    + ".ir-kpis{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:16px}"
+    + ".ir-kpi{flex:1 1 130px;min-width:118px;background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);padding:13px 15px;cursor:pointer;text-align:left;transition:border-color .15s,box-shadow .15s}"
+    + ".ir-kpi:hover{border-color:var(--gold-2)}.ir-kpi.on{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold)}"
+    + ".ir-kpi b{display:block;font-family:var(--serif);font-size:27px;font-weight:600;line-height:1;color:var(--ink);font-variant-numeric:tabular-nums}"
+    + ".ir-kpi.alert b{color:var(--red)}.ir-kpi.lead b{color:var(--navy-700)}"
+    + ".ir-kpi span{display:block;font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--ink-3);margin-top:7px}"
+    + ".ir-seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;height:34px}"
+    + ".ir-seg button{height:34px;padding:0 13px;font-size:12.5px;background:var(--card);color:var(--ink-2);border:none;border-left:1px solid var(--line);cursor:pointer}"
+    + ".ir-seg button:first-child{border-left:none}.ir-seg button.on{background:var(--navy-900);color:#fff;font-weight:600}"
+    + ".ir-pill.new{background:var(--navy-900);color:#fff}"
+    + ".ir-t tr.ir-new td{background:var(--gold-soft)}.ir-t tr.ir-new td:first-child{box-shadow:inset 3px 0 0 var(--gold)}"
+    + ".ir-spacer{flex:1 1 auto}";
   var st = document.createElement("style"); st.textContent = css; document.head.appendChild(st);
 
   /* ── client mapping ─────────────────────────────────────────────────── */
@@ -320,15 +332,27 @@
     if (d <= 7) return '<span class="ir-pill due">Due in ' + d + 'd</span>';
     return "";
   }
+  var DONE = ["closed","archived","not_ours","submitted"];
+  function done(n) { return DONE.indexOf(n.status) > -1; }
+  function isNew(n) { return n.status === "new" && !n.archived; }               // never actioned by staff yet
+  function daysSince(ts) { if (!ts) return null; var t = new Date(ts); return isNaN(t) ? null : Math.floor((Date.now() - t) / 864e5); }
+  function arrivedCell(n) {
+    var ds = daysSince(n.first_seen);
+    var rel = ds === null ? "—" : ds <= 0 ? "Today" : ds === 1 ? "Yesterday" : ds + "d ago";
+    var date = n.first_seen ? fmtDate(String(n.first_seen).slice(0, 10)) : "";
+    return '<td>' + (ds === null ? '<span class="ir-muted">—</span>' : '<b>' + rel + '</b>') + '<div class="ir-muted">' + esc(date) + '</div></td>';
+  }
 
   function noticeRow(n, showClient) {
     var m = matchClient(n.reg_no);
     var hi = HIGH.test(n.law_section || n.task || "");
     var moved = (n.due_date_history || []).length ? ' <span class="ir-pill due" title="IRIS changed the due date">date moved</span>' : "";
-    return '<tr data-id="' + esc(n.id) + '">'
+    var newp = isNew(n) ? '<span class="ir-pill new">New</span> ' : "";
+    return '<tr data-id="' + esc(n.id) + '"' + (isNew(n) ? ' class="ir-new"' : "") + '>'
       + (showClient ? '<td><b>' + esc(n.client_name || "—") + '</b><div class="ir-muted">' + esc(n.reg_no || "") + (m ? ' · <a href="#" data-prof="' + m.idx + '">profile</a>' : ' · <a href="#" data-link="' + esc(digits(n.reg_no)) + '" style="color:var(--amber)">link client</a>') + '</div></td>' : "")
-      + '<td>' + (hi ? '<span class="ir-pill hi">' + esc(n.law_section || "") + '</span> ' : "") + esc(n.task) + '<div class="ir-muted">' + esc(n.section) + ' › ' + esc(n.tab) + '</div></td>'
+      + '<td>' + newp + (hi ? '<span class="ir-pill hi">' + esc(n.law_section || "") + '</span> ' : "") + esc(n.task) + '<div class="ir-muted">' + esc(n.section) + ' › ' + esc(n.tab) + '</div></td>'
       + '<td>TY ' + esc(n.tax_year || "") + '<div class="ir-muted">' + esc(n.period || "") + '</div></td>'
+      + arrivedCell(n)
       + '<td>' + fmtDate(n.due_date) + moved + '<div>' + dueBadge(n) + '</div></td>'
       + '<td><select class="ir-in ir-sm" data-st>' + STATUS.map(function (s) { return '<option value="' + s[0] + '"' + (n.status === s[0] ? " selected" : "") + ">" + s[1] + "</option>"; }).join("") + '</select></td>'
       + '<td style="white-space:nowrap">' + (n.pdf_ok ? '<button class="btn-sec ir-sm" data-pdf>PDF</button> ' : '<span class="ir-muted">' + (n.archived ? "archived" : "no PDF") + '</span> ')
@@ -391,19 +415,58 @@
     document.body.appendChild(m); return m;
   }
 
+  /* order the list according to the chosen view */
+  function sortNotices(list, mode) {
+    if (mode === "due") {                                   // soonest deadline first, finished work sinks
+      list.sort(function (a, b) {
+        if (done(a) !== done(b)) return done(a) ? 1 : -1;
+        var da = daysTo(a.due_date), db = daysTo(b.due_date);
+        if (da !== db) return (da === null ? 1e9 : da) - (db === null ? 1e9 : db);
+        return (HIGH.test(b.law_section || "") ? 1 : 0) - (HIGH.test(a.law_section || "") ? 1 : 0);
+      });
+    } else if (mode === "risk") {                           // demands / orders / recovery first
+      list.sort(function (a, b) {
+        var ha = HIGH.test(a.law_section || a.task || ""), hb = HIGH.test(b.law_section || b.task || "");
+        if (ha !== hb) return ha ? -1 : 1;
+        if (done(a) !== done(b)) return done(a) ? 1 : -1;
+        var da = daysTo(a.due_date), db = daysTo(b.due_date);
+        return (da === null ? 1e9 : da) - (db === null ? 1e9 : db);
+      });
+    } else {                                                // "new": newest arrivals first, unreviewed on top
+      list.sort(function (a, b) {
+        if (isNew(a) !== isNew(b)) return isNew(a) ? -1 : 1;
+        var fa = a.first_seen ? new Date(a.first_seen).getTime() : 0, fb = b.first_seen ? new Date(b.first_seen).getTime() : 0;
+        if (fb !== fa) return fb - fa;
+        var da = daysTo(a.due_date), db = daysTo(b.due_date);
+        return (da === null ? 1e9 : da) - (db === null ? 1e9 : db);
+      });
+    }
+  }
+
   function noticesPage(el) {
     if (!online()) return offlineMsg(el);
     el.innerHTML = '<div class="page-header" data-group="Correspondence"><div class="page-title">IRIS Notices</div><div class="page-sub" id="ir-n-sub">Loading…</div></div>'
-      + '<div class="ir-wrap"><div class="ir-card"><div class="ir-row">'
-      + '<input class="ir-in" id="ir-f-q" placeholder="Client, CNIC/NTN or section (e.g. 122(9))" style="min-width:260px">'
+      + '<div class="ir-wrap">'
+      + '<div class="ir-kpis">'
+      + '<div class="ir-kpi lead" data-kpi="new"><b id="ir-k-new">—</b><span>New to review</span></div>'
+      + '<div class="ir-kpi alert" data-kpi="od"><b id="ir-k-od">—</b><span>Overdue</span></div>'
+      + '<div class="ir-kpi" data-kpi="7"><b id="ir-k-7">—</b><span>Due in 7 days</span></div>'
+      + '<div class="ir-kpi" data-kpi="un"><b id="ir-k-un">—</b><span>Unmatched clients</span></div>'
+      + '<div class="ir-kpi" data-kpi="all"><b id="ir-k-all">—</b><span>All open</span></div>'
+      + '</div>'
+      + '<div class="ir-card"><div class="ir-row">'
+      + '<input class="ir-in" id="ir-f-q" placeholder="Client, CNIC/NTN or section (e.g. 122(9))" style="min-width:240px">'
       + '<select class="ir-in" id="ir-f-sec"><option value="">All sections</option>' + SECTIONS.map(function (s) { return "<option>" + s + "</option>"; }).join("") + '</select>'
       + '<select class="ir-in" id="ir-f-tab"><option value="">All tabs</option></select>'
       + '<select class="ir-in" id="ir-f-st"><option value="open">Open (not closed/archived)</option><option value="">All statuses</option>' + STATUS.map(function (s) { return '<option value="' + s[0] + '">' + s[1] + "</option>"; }).join("") + '</select>'
       + '<select class="ir-in" id="ir-f-due"><option value="">Any due date</option><option value="od">Overdue</option><option value="7">Due in 7 days</option><option value="30">Due in 30 days</option></select>'
       + '<select class="ir-in" id="ir-f-map"><option value="">All clients</option><option value="un">Unmatched only</option></select>'
+      + '<span class="ir-spacer"></span>'
+      + '<span class="ir-muted">Sort</span><div class="ir-seg" id="ir-sort">'
+      + '<button data-s="new" class="on">Newest arrivals</button><button data-s="due">Deadline</button><button data-s="risk">High-risk</button></div>'
       + '<button class="btn-sec ir-sm" id="ir-f-r">Refresh</button></div></div>'
-      + '<div class="ir-scroll"><table class="ir-t"><thead><tr><th>Client</th><th>Notice</th><th>Year</th><th>Due</th><th>Status</th><th></th></tr></thead><tbody id="ir-n-body"></tbody></table></div></div>';
-    var data = [];
+      + '<div class="ir-scroll"><table class="ir-t"><thead><tr><th>Client</th><th>Notice</th><th>Year</th><th>Arrived</th><th>Due</th><th>Status</th><th></th></tr></thead><tbody id="ir-n-body"></tbody></table></div></div>';
+    var data = [], sort = "new";
     function render() {
       var qv = q(el, "#ir-f-q").value.toLowerCase().trim(), sec = q(el, "#ir-f-sec").value, tab = q(el, "#ir-f-tab").value,
           stv = q(el, "#ir-f-st").value, due = q(el, "#ir-f-due").value, map = q(el, "#ir-f-map").value;
@@ -417,19 +480,18 @@
         if (qv && ((n.client_name || "") + " " + (n.reg_no || "") + " " + (n.task || "")).toLowerCase().indexOf(qv) < 0) return false;
         return true;
       });
-      list.sort(function (a, b) {   // priority: overdue/soonest first, then high-risk sections
-        var da = daysTo(a.due_date), db = daysTo(b.due_date);
-        var oa = ["closed","archived","not_ours","submitted"].indexOf(a.status) > -1, ob = ["closed","archived","not_ours","submitted"].indexOf(b.status) > -1;
-        if (oa !== ob) return oa ? 1 : -1;
-        if (da !== db) return (da === null ? 1e9 : da) - (db === null ? 1e9 : db);
-        return (HIGH.test(b.law_section || "") ? 1 : 0) - (HIGH.test(a.law_section || "") ? 1 : 0);
-      });
+      sortNotices(list, sort);
       var shown = list.slice(0, 500);
-      q(el, "#ir-n-body").innerHTML = shown.map(function (n) { return noticeRow(n, true); }).join("") || '<tr><td colspan="6" class="ir-muted">No notices match.</td></tr>';
+      q(el, "#ir-n-body").innerHTML = shown.map(function (n) { return noticeRow(n, true); }).join("") || '<tr><td colspan="7" class="ir-muted">No notices match.</td></tr>';
       wireRows(el, shown);
-      var od = data.filter(function (n) { var d = daysTo(n.due_date); return d !== null && d < 0 && ["closed","archived","not_ours","submitted"].indexOf(n.status) < 0; }).length;
+      var nw = data.filter(isNew).length;
+      var od = data.filter(function (n) { var d = daysTo(n.due_date); return d !== null && d < 0 && !done(n); }).length;
+      var d7 = data.filter(function (n) { var d = daysTo(n.due_date); return d !== null && d >= 0 && d <= 7 && !done(n); }).length;
       var un = data.filter(function (n) { return !n.archived && !matchClient(n.reg_no); }).length;
-      q(el, "#ir-n-sub").textContent = data.length + " notices from IRIS · " + list.length + " shown" + (list.length > 500 ? " (first 500)" : "") + " · " + od + " overdue · " + un + " unmatched";
+      var openC = data.filter(function (n) { return ["closed","archived","not_ours"].indexOf(n.status) < 0; }).length;
+      q(el, "#ir-k-new").textContent = nw; q(el, "#ir-k-od").textContent = od; q(el, "#ir-k-7").textContent = d7;
+      q(el, "#ir-k-un").textContent = un; q(el, "#ir-k-all").textContent = openC;
+      q(el, "#ir-n-sub").textContent = data.length + " notices from IRIS · " + list.length + " shown" + (list.length > 500 ? " (first 500)" : "") + " · " + nw + " new · " + od + " overdue";
     }
     function load(force) {
       loadNotices(force).then(function (d) {
@@ -440,6 +502,28 @@
       }).catch(function (e) { q(el, "#ir-n-sub").textContent = "Could not load: " + (e.message || e); });
     }
     ["#ir-f-q","#ir-f-sec","#ir-f-tab","#ir-f-st","#ir-f-due","#ir-f-map"].forEach(function (s) { q(el, s).oninput = render; q(el, s).onchange = render; });
+    el.querySelectorAll("#ir-sort button").forEach(function (b) {
+      b.onclick = function () {
+        sort = b.dataset.s;
+        el.querySelectorAll("#ir-sort button").forEach(function (x) { x.classList.toggle("on", x === b); });
+        render();
+      };
+    });
+    el.querySelectorAll(".ir-kpi").forEach(function (k) {       // a tile jumps straight to that worklist
+      k.onclick = function () {
+        var f = k.dataset.kpi;
+        q(el, "#ir-f-q").value = ""; q(el, "#ir-f-sec").value = ""; q(el, "#ir-f-tab").value = "";
+        q(el, "#ir-f-due").value = ""; q(el, "#ir-f-map").value = ""; q(el, "#ir-f-st").value = "open";
+        if (f === "new") { q(el, "#ir-f-st").value = "new"; sort = "new"; }
+        else if (f === "od") { q(el, "#ir-f-due").value = "od"; sort = "due"; }
+        else if (f === "7") { q(el, "#ir-f-due").value = "7"; sort = "due"; }
+        else if (f === "un") { q(el, "#ir-f-map").value = "un"; sort = "new"; }
+        else { sort = "new"; }
+        el.querySelectorAll("#ir-sort button").forEach(function (x) { x.classList.toggle("on", x.dataset.s === sort); });
+        el.querySelectorAll(".ir-kpi").forEach(function (x) { x.classList.toggle("on", x === k && f !== "all"); });
+        render();
+      };
+    });
     q(el, "#ir-f-r").onclick = function () { load(true); };
     window.IRIS._refresh = function () { load(true); };
     load(false);
@@ -458,9 +542,10 @@
         return ids.indexOf(d) > -1 || (LINKS && LINKS[d] === key);
       });
       if (!mine.length) { el.innerHTML = '<div class="task-empty">No IRIS notices for this client yet.</div>'; return; }
+      sortNotices(mine, "new");
       var open = mine.filter(function (n) { return ["closed","archived","not_ours"].indexOf(n.status) < 0; }).length;
       el.innerHTML = '<div class="ir-row" style="margin-bottom:10px"><b>' + mine.length + ' notices</b><span class="ir-muted">· ' + open + ' open</span></div>'
-        + '<div class="ir-scroll"><table class="ir-t"><thead><tr><th>Notice</th><th>Year</th><th>Due</th><th>Status</th><th></th></tr></thead><tbody>'
+        + '<div class="ir-scroll"><table class="ir-t"><thead><tr><th>Notice</th><th>Year</th><th>Arrived</th><th>Due</th><th>Status</th><th></th></tr></thead><tbody>'
         + mine.map(function (n) { return noticeRow(n, false); }).join("") + "</tbody></table></div>";
       wireRows(el, mine);
     }).catch(function (e) { el.innerHTML = '<div class="task-empty">Could not load: ' + esc(e.message || e) + "</div>"; });
